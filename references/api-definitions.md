@@ -1,6 +1,7 @@
 # Shopping List API Definitions
 
-This file defines the API contract the `shopping-list` skill expects. It is intentionally implementation-agnostic: endpoint definitions, required headers, payloads, and response shapes only.
+This file defines the API contract the `shopping-list` skill uses. It is the live contract,
+derived from the deployed backend at `HOUSEHOLD_API_URL`.
 
 ## Base Configuration
 
@@ -11,29 +12,17 @@ This file defines the API contract the `shopping-list` skill expects. It is inte
 
 ## Identity Model
 
-The skill is chat-facing, so every write request should carry actor metadata.
-
-Recommended actor payload:
+Every write request must carry actor metadata.
 
 ```json
 {
   "channel": "whatsapp",
   "senderId": "+40745961116",
-  "senderName": "Cristi Lupu",
-  "instanceId": "ori-main"
+  "senderName": "Cristi Lupu"
 }
 ```
 
-Minimum required fields:
-
-- `channel`
-- `senderId`
-
-Optional but useful:
-
-- `senderName`
-- `instanceId`
-- `messageId`
+Minimum required fields: `channel`, `senderId`.
 
 ## Core Concepts
 
@@ -43,30 +32,17 @@ Optional but useful:
 "shared" | "private"
 ```
 
-### List reference
-
-Every operation should target one resolved list.
-
-```json
-{
-  "id": "list_abc123",
-  "slug": "household",
-  "title": "Household",
-  "visibility": "shared"
-}
-```
-
 ### Shopping item
 
 ```json
 {
-  "id": "item_123",
+  "id": "item_abc123",
   "text": "milk",
   "checked": false,
   "note": null,
   "price": null,
-  "createdAt": "2026-03-22T12:00:00Z",
-  "updatedAt": "2026-03-22T12:00:00Z",
+  "createdAt": "2026-03-23T18:19:56",
+  "updatedAt": "2026-03-23T18:19:56",
   "checkedAt": null,
   "addedBy": {
     "senderId": "+40745961116",
@@ -79,199 +55,117 @@ Every operation should target one resolved list.
 
 ```json
 {
-  "id": "list_shared_household",
+  "id": "list_household",
   "slug": "household",
   "title": "Household",
   "visibility": "shared",
   "isDefault": true,
   "owner": null,
-  "items": []
+  "itemCounts": {
+    "total": 5,
+    "unchecked": 3,
+    "checked": 2
+  },
+  "createdAt": "2026-03-23T18:19:56",
+  "updatedAt": "2026-03-23T18:19:56"
 }
 ```
 
-For private lists, `owner` should identify the resolved user or actor.
+For private lists, `owner` identifies the resolved user/actor.
 
 ## Resolution Rules
-
-The backend should support deterministic list resolution for chat workflows.
-
-Resolution order:
 
 1. explicit `listId`
 2. explicit `slug`
 3. explicit `title` or list hint
 4. default list for the requested visibility and actor
 
-Expected defaults:
+If no list is specified, use the actor's default shared list.
+If the user explicitly asks for private without naming one, use the actor's default private list.
 
-- if no list is specified, use the actor's default shared list
-- if the user explicitly asks for a private list and does not name one, use the actor's default private list
+---
 
-The skill should not have to invent list IDs locally.
+## Endpoints
 
-## 1) List Available Lists
-
-Fetch the lists available to an actor.
-
-### Endpoint
+### 1) List Available Lists
 
 `GET /shopping-lists`
 
-Query params:
-
-- `actorId` — optional but recommended
-- `visibility` — optional filter: `shared` or `private`
-- `includeArchived` — optional boolean, default `false`
-
-### Response
+Returns all lists accessible to the actor.
 
 ```json
 {
   "lists": [
     {
-      "id": "list_shared_household",
+      "id": "list_household",
       "slug": "household",
       "title": "Household",
       "visibility": "shared",
       "isDefault": true,
       "owner": null,
-      "itemCounts": {
-        "unchecked": 8,
-        "checked": 3
-      }
-    },
-    {
-      "id": "list_private_cristi",
-      "slug": "cristi",
-      "title": "Cristi",
-      "visibility": "private",
-      "isDefault": true,
-      "owner": {
-        "senderId": "+40745961116",
-        "senderName": "Cristi Lupu"
-      },
-      "itemCounts": {
-        "unchecked": 2,
-        "checked": 0
-      }
+      "itemCounts": { "total": 5, "unchecked": 3, "checked": 2 },
+      "createdAt": "2026-03-23T18:19:56",
+      "updatedAt": "2026-03-23T18:19:56"
     }
   ]
 }
 ```
 
-## 2) Resolve Default or Named List
-
-Resolve which list a chat request should use.
-
-### Endpoint
+### 2) Resolve Default or Named List
 
 `POST /shopping-lists/resolve`
-
-### Request body
 
 ```json
 {
   "visibility": "shared",
   "listHint": "household",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116",
-    "senderName": "Cristi Lupu"
-  }
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-`listHint` may be a slug, title, or omitted.
-
-### Response
+Response `200`:
 
 ```json
 {
-  "list": {
-    "id": "list_shared_household",
-    "slug": "household",
-    "title": "Household",
-    "visibility": "shared",
-    "isDefault": true,
-    "owner": null
-  },
-  "resolution": {
-    "mode": "default",
-    "matchedBy": "visibility"
-  }
+  "list": { "id": "list_household", "slug": "household", "title": "Household", "visibility": "shared", "isDefault": true, "owner": null },
+  "resolution": { "mode": "hint", "matchedBy": "slug" }
 }
 ```
 
-### Ambiguous response
-
-Use HTTP `409` with:
+Ambiguous → `409`:
 
 ```json
 {
   "error": "ambiguous_list",
   "message": "Multiple lists matched.",
-  "matches": [
-    { "id": "list_1", "slug": "costco", "title": "Costco", "visibility": "shared" },
-    { "id": "list_2", "slug": "costco-weekend", "title": "Costco Weekend", "visibility": "shared" }
-  ]
+  "matches": [...]
 }
 ```
 
-## 3) Get List
-
-Fetch the current state of a resolved list.
-
-### Endpoint
+### 3) Get List
 
 `GET /shopping-lists/{listId}`
-
-Query params:
-
-- `includeChecked` — optional boolean, default `true`
-
-### Response
 
 ```json
 {
   "list": {
-    "id": "list_private_cristi",
-    "slug": "cristi",
-    "title": "Cristi",
-    "visibility": "private",
+    "id": "list_household",
+    "slug": "household",
+    "title": "Household",
+    "visibility": "shared",
     "isDefault": true,
-    "owner": {
-      "senderId": "+40745961116",
-      "senderName": "Cristi Lupu"
-    },
+    "owner": null,
+    "itemCounts": { "total": 3, "unchecked": 3, "checked": 0 },
     "items": [
-      {
-        "id": "item_1",
-        "text": "shampoo",
-        "checked": false,
-        "note": "anti-dandruff",
-        "price": null,
-        "createdAt": "2026-03-22T12:00:00Z",
-        "updatedAt": "2026-03-22T12:00:00Z",
-        "checkedAt": null,
-        "addedBy": {
-          "senderId": "+40745961116",
-          "senderName": "Cristi Lupu"
-        }
-      }
+      { "id": "item_1", "text": "milk", "checked": false, "note": null, "price": null, "addedBy": {...}, "checkedAt": null, "createdAt": "...", "updatedAt": "..." }
     ]
   }
 }
 ```
 
-## 4) Create List
-
-Create a new shopping list.
-
-### Endpoint
+### 4) Create List
 
 `POST /shopping-lists`
-
-### Request body
 
 ```json
 {
@@ -279,17 +173,11 @@ Create a new shopping list.
   "slug": "costco",
   "visibility": "shared",
   "makeDefault": false,
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116",
-    "senderName": "Cristi Lupu",
-    "messageId": "wamid.xxx"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:create-list"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
+Response `201`:
 
 ```json
 {
@@ -299,58 +187,27 @@ Create a new shopping list.
     "title": "Costco",
     "visibility": "shared",
     "isDefault": false,
-    "owner": null,
-    "items": []
+    "owner": null
   }
 }
 ```
 
-## 5) Update List Metadata
-
-Rename a list, change slug, or set default.
-
-### Endpoint
+### 5) Update List Metadata
 
 `PATCH /shopping-lists/{listId}`
-
-### Request body
 
 ```json
 {
   "title": "Costco Run",
   "slug": "costco-run",
   "isDefault": true,
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  }
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
-
-```json
-{
-  "list": {
-    "id": "list_costco",
-    "slug": "costco-run",
-    "title": "Costco Run",
-    "visibility": "shared",
-    "isDefault": true,
-    "owner": null
-  }
-}
-```
-
-## 6) Promote Private List to Shared
-
-Promote or convert a private list into a shared list.
-
-### Endpoint
+### 6) Promote Private List to Shared
 
 `POST /shopping-lists/{listId}/promote`
-
-### Request body
 
 ```json
 {
@@ -358,42 +215,22 @@ Promote or convert a private list into a shared list.
   "title": "Trip Supplies",
   "slug": "trip-supplies",
   "makeDefault": false,
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:promote-list"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
+Response `200`:
 
 ```json
 {
-  "sourceList": {
-    "id": "list_private_trip",
-    "visibility": "private"
-  },
-  "list": {
-    "id": "list_shared_trip_supplies",
-    "slug": "trip-supplies",
-    "title": "Trip Supplies",
-    "visibility": "shared",
-    "isDefault": false,
-    "owner": null
-  }
+  "sourceList": { "id": "list_private_trip", "visibility": "private" },
+  "list": { "id": "list_shared_trip_supplies", "slug": "trip-supplies", "title": "Trip Supplies", "visibility": "shared", "isDefault": false, "owner": null }
 }
 ```
 
-## 7) Add Items
-
-Add one or more items to a list.
-
-### Endpoint
+### 7) Add Items
 
 `POST /shopping-lists/{listId}/items`
-
-### Request body
 
 ```json
 {
@@ -402,262 +239,128 @@ Add one or more items to a list.
     { "text": "eggs" },
     { "text": "bread", "note": "wholegrain", "price": "12.50 RON" }
   ],
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116",
-    "senderName": "Cristi Lupu",
-    "messageId": "wamid.xxx"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:add"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
+Response `201`:
 
 ```json
 {
   "added": [
-    { "id": "item_1", "text": "milk", "checked": false, "note": null, "price": null },
-    { "id": "item_2", "text": "eggs", "checked": false, "note": null, "price": null },
-    { "id": "item_3", "text": "bread", "checked": false, "note": "wholegrain", "price": "12.50 RON" }
+    { "id": "item_1", "text": "milk", "checked": false, "note": null, "price": null, "addedBy": {...}, "checkedAt": null, "createdAt": "...", "updatedAt": "..." }
   ],
-  "listSummary": {
-    "listId": "list_shared_household",
-    "uncheckedCount": 8,
-    "checkedCount": 3
-  }
+  "listSummary": { "listId": "list_household", "uncheckedCount": 8, "checkedCount": 3 }
 }
 ```
 
-## 8) Update Item
-
-Update item text, note, or price.
-
-### Endpoint
+### 8) Update Item
 
 `PATCH /shopping-lists/{listId}/items/{itemId}`
-
-### Request body
 
 ```json
 {
   "text": "oat milk",
   "note": "barista",
   "price": "18.99 RON",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  }
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
-
-```json
-{
-  "updated": {
-    "id": "item_7",
-    "text": "oat milk",
-    "checked": false,
-    "note": "barista",
-    "price": "18.99 RON"
-  }
-}
-```
-
-## 9) Remove Item
-
-Remove a single item by ID or by text match request.
-
-### Endpoint
+### 9) Remove Item
 
 `DELETE /shopping-lists/{listId}/items/{itemId}`
 
-Use this when the skill already has a unique item ID.
-
-### Response
+Response `200` (not `204` — backend returns a body):
 
 ```json
 {
-  "removed": {
-    "id": "item_3",
-    "text": "bread"
-  },
-  "listSummary": {
-    "listId": "list_shared_household",
-    "uncheckedCount": 7,
-    "checkedCount": 3
-  }
+  "removed": { "id": "item_3", "text": "bread" },
+  "listSummary": { "listId": "list_household", "uncheckedCount": 7, "checkedCount": 3 }
 }
 ```
 
-### Fuzzy remove by text endpoint
-
-Because chat commands often provide text instead of IDs, the backend should also expose:
+### 10) Remove Item by Text
 
 `POST /shopping-lists/{listId}/items/remove-by-text`
-
-#### Request body
 
 ```json
 {
   "text": "bread",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:remove"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-#### Success response
-
-```json
-{
-  "removed": {
-    "id": "item_3",
-    "text": "bread"
-  }
-}
-```
-
-#### Ambiguous response
-
-Use HTTP `409` with:
+Ambiguous → `409`:
 
 ```json
 {
   "error": "ambiguous_item",
-  "matches": [
-    { "id": "item_7", "text": "milk" },
-    { "id": "item_9", "text": "oat milk" }
-  ]
+  "matches": [ { "id": "item_7", "text": "milk" }, { "id": "item_9", "text": "oat milk" } ]
 }
 ```
 
-## 10) Check Item
-
-Mark an item bought/done.
-
-### Endpoint
+### 11) Check Item
 
 `POST /shopping-lists/{listId}/items/check`
-
-### Request body
 
 ```json
 {
   "itemId": "item_7",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:check"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Alternate text-based request body
+Text-based variant also accepted:
 
 ```json
 {
   "text": "milk",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:check"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
+Response `200`:
 
 ```json
 {
-  "updated": {
-    "id": "item_7",
-    "text": "milk",
-    "checked": true,
-    "checkedAt": "2026-03-22T12:10:00Z"
-  }
+  "updated": { "id": "item_7", "text": "milk", "checked": true, "checkedAt": "2026-03-23T18:21:10" }
 }
 ```
 
-## 11) Uncheck Item
-
-Mark an item as not bought.
-
-### Endpoint
+### 12) Uncheck Item
 
 `POST /shopping-lists/{listId}/items/uncheck`
-
-### Request body
 
 ```json
 {
   "itemId": "item_7",
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:uncheck"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
-
-```json
-{
-  "updated": {
-    "id": "item_7",
-    "text": "milk",
-    "checked": false,
-    "checkedAt": null
-  }
-}
-```
-
-## 12) Clear Checked Items
-
-Remove all checked items from a list.
-
-### Endpoint
+### 13) Clear Checked Items
 
 `POST /shopping-lists/{listId}/clear-checked`
 
-### Request body
-
 ```json
 {
-  "actor": {
-    "channel": "whatsapp",
-    "senderId": "+40745961116"
-  },
-  "idempotencyKey": "whatsapp:wamid.xxx:clear-checked"
+  "actor": { "channel": "whatsapp", "senderId": "+40745961116" }
 }
 ```
 
-### Response
+Response `200`:
 
 ```json
 {
   "clearedCount": 4,
-  "listSummary": {
-    "listId": "list_shared_household",
-    "uncheckedCount": 7,
-    "checkedCount": 0
-  }
+  "listSummary": { "listId": "list_household", "uncheckedCount": 7, "checkedCount": 0 }
 }
 ```
 
-## 13) Optional Help / Capabilities Endpoint
-
-Not required, but useful if the backend wants to publish feature flags.
-
-### Endpoint
+### 14) Capabilities
 
 `GET /shopping-lists/capabilities`
-
-### Response
 
 ```json
 {
@@ -667,108 +370,27 @@ Not required, but useful if the backend wants to publish feature flags.
   "supportsNotes": true,
   "supportsPrices": true,
   "supportsPromotion": true,
-  "supportsIdempotency": true,
+  "supportsIdempotency": false,
   "supportsAmbiguityResponses": true
 }
 ```
 
+Note: `supportsIdempotency` is `false` — do not send idempotency keys.
+
+---
+
 ## Error Responses
 
-Use stable machine-readable error codes.
-
-### Item not found
-
-HTTP `404`
-
-```json
-{
-  "error": "item_not_found",
-  "message": "No matching item found on this list."
-}
-```
-
-### List not found
-
-HTTP `404`
+| Status | Error | When |
+|--------|-------|------|
+| `400` | `validation_error` | Invalid request body |
+| `401` | `unauthorized` | Invalid or missing token |
+| `404` | `list_not_found` | No matching list |
+| `404` | `item_not_found` | No matching item on list |
+| `409` | `ambiguous_list` | Multiple lists matched |
+| `409` | `ambiguous_item` | Multiple items matched |
+| `409` | `conflict` | Concurrent update / revision mismatch |
 
 ```json
-{
-  "error": "list_not_found",
-  "message": "No matching shopping list was found."
-}
+{ "error": "list_not_found", "message": "No matching shopping list was found." }
 ```
-
-### Ambiguous item
-
-HTTP `409`
-
-```json
-{
-  "error": "ambiguous_item",
-  "message": "Multiple items matched.",
-  "matches": [
-    { "id": "item_7", "text": "milk" },
-    { "id": "item_9", "text": "oat milk" }
-  ]
-}
-```
-
-### Ambiguous list
-
-HTTP `409`
-
-```json
-{
-  "error": "ambiguous_list",
-  "message": "Multiple lists matched.",
-  "matches": [
-    { "id": "list_1", "slug": "costco", "title": "Costco", "visibility": "shared" },
-    { "id": "list_2", "slug": "costco-weekend", "title": "Costco Weekend", "visibility": "shared" }
-  ]
-}
-```
-
-### Concurrent update / revision mismatch
-
-HTTP `409`
-
-```json
-{
-  "error": "conflict",
-  "message": "The list changed while processing the request."
-}
-```
-
-### Unauthorized
-
-HTTP `401`
-
-```json
-{
-  "error": "unauthorized",
-  "message": "Invalid household token."
-}
-```
-
-### Validation failure
-
-HTTP `400`
-
-```json
-{
-  "error": "validation_error",
-  "message": "Invalid shopping list request."
-}
-```
-
-## Recommended Non-Functional Requirements
-
-These are not endpoint definitions, but they matter for the skill:
-
-- make write operations idempotent when a message ID is supplied
-- preserve stable list IDs and item IDs
-- support deterministic default-list resolution per actor and visibility
-- return ambiguity explicitly instead of picking a random match
-- keep response payloads compact enough for chat-driven workflows
-- support actor-aware audit history, even if history is not exposed yet
-- support private lists tied to actor identity with an explicit path to promote them to shared

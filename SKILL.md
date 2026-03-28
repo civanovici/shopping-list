@@ -210,7 +210,6 @@ Preferred request conventions:
 - send bearer token auth unless the backend specifies otherwise
 - send JSON for writes
 - include actor metadata on write operations
-- send idempotency keys when available for chat-triggered writes
 - let the backend resolve named/default lists when possible
 
 ## Error Handling
